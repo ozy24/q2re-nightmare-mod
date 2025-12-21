@@ -1,15 +1,19 @@
-# Quake 2 Rerelease - Nightmare Mod
+# Nightmare Mod for Quake 2 Rerelease
 
-A "Thin Vanilla" extension mod for Quake 2 Rerelease that adds difficulty enhancements inspired by Doom's Nightmare mode.
+Breezed through the main campaign on the hardest difficulty? Finished Call of the Machhine without breaking a sweat? Then this is the mod for you! This extension mod for Quake 2 Rerelease that adds additional skill levels inspired by Doom's Nightmare mode.
+
+- **Skill 4: Nightmare Fast** - Nightmare difficulty with fast monsters enabled
+- **Skill 5: Nightmare Respawn** - Nightmare difficulty with respawning monsters enabled
+- **Skill 6: Ultra Nightmare** - Nightmare difficulty with both fast monsters and respawning monsters enabled
 
 ## Features
 
-### 🏃 Fast Monsters (`ce_fast_monsters`)
+### 🏃 Fast Monsters (`nm_fast_monsters`)
 - **2x Movement Speed**: Monsters move twice as fast, making combat more intense
 - **2x Attack Speed**: Monsters attack twice as frequently (attack cooldowns are halved)
 - Replicates the fast monster behavior from Doom's Nightmare mode
 
-### 🔄 Monster Respawn (`ce_respawn_monsters`)
+### 🔄 Monster Respawn (`nm_respawn_monsters`)
 - **Automatic Respawn**: Monsters respawn ~8 seconds after death
 - **Smart Respawn**: Monsters respawn at their original death location
 - **Alert State Preservation**: Monsters respawn with their previous alert status (if they had an enemy, they'll immediately resume hunting)
@@ -21,16 +25,6 @@ A "Thin Vanilla" extension mod for Quake 2 Rerelease that adds difficulty enhanc
 1. Build the mod (see Building section below)
 2. Copy `dist/game_x64.dll` to your Quake 2 Rerelease installation directory
 3. Launch the game and use the CVARs to enable features
-
-## Skill Levels
-
-This mod extends the skill system with three new difficulty levels:
-
-- **Skill 4: Nightmare Fast** - Nightmare difficulty with fast monsters enabled
-- **Skill 5: Nightmare Respawn mm** - Nightmare difficulty with respawning monsters enabled
-- **Skill 6: Ultra Nightmare** - Nightmare difficulty with both fast monsters and respawning monsters enabled
-
-These skill levels automatically enable the corresponding features - no need to set CVARs manually.
 
 ## CVARs
 
@@ -56,9 +50,18 @@ set nm_respawn_monsters 1
 
 **Note:** Monsters respawn approximately 8 seconds after death. If the spawn location is blocked, the respawn will be retried for up to 1 second before giving up. Automatically enabled when skill level is set to 5 or 6.
 
-## Architecture
+### `nm_respawn_effect` (default: `1`) [CURRENTLY BROKEN]
+Enables the visual effect (red shell) when monsters respawn, matching the medic commander's revive effect.
 
-This mod follows the **"Thin Vanilla"** extension architecture principles (see `docs/THIN_VANILLA_PRINCIPLES.md`):
+**Usage:**
+```
+set nm_respawn_effect 1  # Enable respawn visual effect (default)
+set nm_respawn_effect 0  # Disable respawn visual effect
+```
+
+**Note:** When enabled, respawning monsters will display a red shell effect during respawn, making it easier to see when monsters are being revived. This matches the visual effect used by the medic commander when reviving monsters.
+
+## Architecture
 
 - **Minimal Core Changes**: Core game files are modified as little as possible
 - **Dedicated Extension Layer**: All new functionality lives in `src/nm/` (Nightmare Mod)
