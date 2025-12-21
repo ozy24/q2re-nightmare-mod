@@ -7,6 +7,7 @@
 
 extern cvar_t *nm_fast_monsters;
 extern cvar_t *nm_respawn_monsters;
+extern cvar_t *nm_respawn_effect;
 
 // [NM] Respawn data structure
 struct nm_respawn_info_t
@@ -296,6 +297,14 @@ void NM_CheckRespawns()
 		// Update skin/effects
 		if (entity->monsterinfo.setskin)
 			entity->monsterinfo.setskin(entity);
+
+		// [NM] Apply visual effects (red shell) if respawn effect is enabled
+		// Must be called while AI_RESURRECTING flag is still set
+		if (nm_respawn_effect && nm_respawn_effect->integer)
+		{
+			extern void M_SetEffects(edict_t *ent);
+			M_SetEffects(entity);
+		}
 
 		// Reinitialize think function (check if it's still valid)
 		if (entity->think)
