@@ -25,8 +25,15 @@ Note, the default setting of 8 seconds matches the respawn time in Doom/Doom2 bu
 ## Installation
 
 1. Build the mod (see Building section below)
-2. Copy `dist/game_x64.dll` to your Quake 2 Rerelease installation directory
-3. Launch the game and use the CVARs to enable features
+2. Navigate to your Quake 2 Rerelease installation directory:
+   - Default Steam path: `C:\Program Files (x86)\Steam\steamapps\common\Quake 2\rerelease\`
+3. **Backup the original DLL first:**
+   - Rename `game_x64.dll` to `game_x64.dll.backup` (or any other backup name)
+4. Copy `/game_x64.dll` from the mod zip to replace:
+   - `C:\Program Files (x86)\Steam\steamapps\common\Quake 2\rerelease\game_x64.dll`
+5. Launch the game and use the CVARs to enable features
+
+**Note:** If you need to restore the original game, simply delete the modded `game_x64.dll` and rename your backup file back to `game_x64.dll`.
 
 ## CVARs
 
