@@ -144,6 +144,7 @@ static cvar_t *g_frames_per_frame;
 cvar_t *nm_respawn_monsters;
 cvar_t *nm_fast_monsters;
 cvar_t *nm_respawn_effect;
+cvar_t *nm_respawn_time;
 
 void SpawnEntities(const char *mapname, const char *entities, const char *spawnpoint);
 void ClientThink(edict_t *ent, usercmd_t *cmd);
@@ -276,6 +277,7 @@ void InitGame()
 	nm_respawn_monsters = gi.cvar("nm_respawn_monsters", "0", CVAR_NOFLAGS);
 	nm_fast_monsters = gi.cvar("nm_fast_monsters", "0", CVAR_NOFLAGS);
 	nm_respawn_effect = gi.cvar("nm_respawn_effect", "1", CVAR_NOFLAGS);
+	nm_respawn_time = gi.cvar("nm_respawn_time", "8", CVAR_NOFLAGS);
 
 	// noset vars
 	sv_dedicated = gi.cvar("dedicated", "0", CVAR_NOSET);

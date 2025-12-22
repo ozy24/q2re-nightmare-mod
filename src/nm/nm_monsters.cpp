@@ -8,6 +8,7 @@
 extern cvar_t *nm_fast_monsters;
 extern cvar_t *nm_respawn_monsters;
 extern cvar_t *nm_respawn_effect;
+extern cvar_t *nm_respawn_time;
 
 // [NM] Respawn data structure
 struct nm_respawn_info_t
@@ -37,6 +38,9 @@ static size_t respawn_count = 0;
 // [NM] Fast monsters - applies speed multiplier to movement
 float NM_ApplyFastMonsters(edict_t *self, float dist)
 {
+	if (!self)
+		return dist;
+	
 	extern cvar_t *skill;
 	
 	// Enable if cvar is set OR if skill is 4 (Nightmare Speed) or 6 (Ultra Nightmare)
@@ -67,8 +71,13 @@ gtime_t NM_ApplyFastMonstersAttack(gtime_t wait_time)
 }
 
 // [NM] Store spawn info when monster spawns
+// Note: Currently unused - spawn info is stored when monster dies instead
+// This function is kept for potential future use
 void NM_StoreMonsterSpawnInfo(edict_t *self)
 {
+	if (!self || !self->inuse)
+		return;
+	
 	extern cvar_t *skill;
 	
 	// Enable if cvar is set OR if skill is 5 (Nightmare Endurance) or 6 (Ultra Nightmare)
@@ -87,17 +96,12 @@ void NM_StoreMonsterSpawnInfo(edict_t *self)
 	// when the monster dies instead
 }
 
-// [NM] Check if spawn location is clear
-static bool NM_CheckSpawnClear(const vec3_t &origin, const vec3_t &mins, const vec3_t &maxs)
-{
-	// Check if position is blocked
-	trace_t tr = gi.trace(origin, mins, maxs, origin, nullptr, MASK_MONSTERSOLID);
-	return tr.fraction == 1.0f && !tr.startsolid;
-}
-
 // [NM] Schedule monster respawn after death
 void NM_ScheduleMonsterRespawn(edict_t *self)
 {
+	if (!self || !self->inuse)
+		return;
+	
 	extern cvar_t *skill;
 	
 	// Enable if cvar is set OR if skill is 5 (Nightmare Endurance) or 6 (Ultra Nightmare)
@@ -125,21 +129,22 @@ void NM_ScheduleMonsterRespawn(edict_t *self)
 	if (respawn_count >= MAX_RESPAWNS)
 		return;
 
-		// Find empty slot
-		for (size_t i = 0; i < MAX_RESPAWNS; i++)
+	// Find empty slot
+	for (size_t i = 0; i < MAX_RESPAWNS; i++)
+	{
+		if (!respawn_queue[i].active)
 		{
-			if (!respawn_queue[i].active)
-			{
-				// Store the entity to revive (like medic does)
-				respawn_queue[i].entity = self;
-				// Store original classname (needed for gibbed monsters - classname changes to "gib")
-				respawn_queue[i].classname = self->classname;
-				// Store original death location (entity might move after death)
-				respawn_queue[i].death_origin = self->s.origin;
-				respawn_queue[i].death_angles = self->s.angles;
-				// Respawn after ~8 seconds (like Doom nightmare mode)
-				respawn_queue[i].respawn_time = level.time + 8_sec;
-			
+			// Store the entity to revive (like medic does)
+			respawn_queue[i].entity = self;
+			// Store original classname (needed for gibbed monsters - classname changes to "gib")
+			respawn_queue[i].classname = self->classname;
+			// Store original death location (entity might move after death)
+			respawn_queue[i].death_origin = self->s.origin;
+			respawn_queue[i].death_angles = self->s.angles;
+			// Respawn after configured time (default 8 seconds, like Doom nightmare mode)
+			float respawn_delay = (nm_respawn_time && nm_respawn_time->value > 0) ? nm_respawn_time->value : 8.0f;
+			respawn_queue[i].respawn_time = level.time + gtime_t::from_sec(respawn_delay);
+		
 			// [NM] Store alert state - preserve enemy and last known position
 			respawn_queue[i].had_enemy = (self->enemy != nullptr && self->enemy->inuse);
 			if (respawn_queue[i].had_enemy && self->enemy->client)
@@ -159,7 +164,8 @@ void NM_ScheduleMonsterRespawn(edict_t *self)
 			}
 			
 			respawn_queue[i].active = true;
-			respawn_count++;
+			if (respawn_count < MAX_RESPAWNS)
+				respawn_count++;
 			return;
 		}
 	}
@@ -185,11 +191,27 @@ void NM_CheckRespawns()
 		if (!respawn_queue[i].active)
 			continue;
 
+		edict_t *entity = respawn_queue[i].entity;
+
+		// [NM] Prevent gib from being freed if it's scheduled for respawn
+		// Check this BEFORE checking respawn time, so we prevent freeing while waiting
+		// Gibs are freed after 10-20 seconds, but respawn time might be longer
+		if (entity && entity->inuse && entity->classname)
+		{
+			// Check if entity is a gib (scheduled for cleanup)
+			// If it's in our respawn queue, prevent it from being freed
+			if (strcmp(entity->classname, "gib") == 0 && entity->think == G_FreeEdict)
+			{
+				// This is a gib that's scheduled to be freed, but we need it for respawn
+				// Clear the think function to prevent it from being freed
+				entity->think = nullptr;
+				entity->nextthink = 0_ms;
+			}
+		}
+
 		// Check if it's time to respawn
 		if (level.time < respawn_queue[i].respawn_time)
 			continue;
-
-		edict_t *entity = respawn_queue[i].entity;
 
 		// Check if entity is still valid
 		// Note: Gibbed monsters become gibs (lose SVF_MONSTER flag) but are still inuse
@@ -197,19 +219,34 @@ void NM_CheckRespawns()
 		{
 			// Entity was freed, skip this respawn
 			respawn_queue[i].active = false;
-			respawn_count--;
+			if (respawn_count > 0)
+				respawn_count--;
 			continue;
 		}
 
-		// Restore original death location (entity might have moved after death)
-		entity->s.origin = respawn_queue[i].death_origin;
-		entity->s.angles = respawn_queue[i].death_angles;
-
+		// Check if entity is a gib (needs special handling)
+		// Gibs don't have valid monsterinfo, so we need to restore classname first
+		bool is_gib = (entity->classname && strcmp(entity->classname, "gib") == 0);
+		
 		// Check if spawn location is clear (using entity's actual size)
-		vec3_t maxs = entity->maxs;
+		// Note: We check BEFORE setting origin to avoid stuck detection during ED_CallSpawn
+		// For gibs, use default monster size since gibs have mins/maxs = {}
+		vec3_t maxs;
+		vec3_t mins;
+		if (is_gib)
+		{
+			// Gibs have zero size, use default monster bounding box for trace
+			mins = { -16, -16, -24 };
+			maxs = { 16, 16, 56 };
+		}
+		else
+		{
+			mins = entity->mins;
+			maxs = entity->maxs;
+		}
 		maxs[2] += 48; // compensate for change when they die (like medic does)
 
-		trace_t tr = gi.trace(entity->s.origin, entity->mins, maxs, entity->s.origin, entity, MASK_MONSTERSOLID);
+		trace_t tr = gi.trace(respawn_queue[i].death_origin, mins, maxs, respawn_queue[i].death_origin, entity, MASK_MONSTERSOLID);
 
 		if (tr.startsolid || tr.allsolid || tr.ent != world)
 		{
@@ -219,31 +256,65 @@ void NM_CheckRespawns()
 			{
 				// Give up after 1 second of being blocked
 				respawn_queue[i].active = false;
-				respawn_count--;
+				if (respawn_count > 0)
+					respawn_count--;
 			}
 			continue;
 		}
 
+		// [NM] Restore original classname FIRST if entity is a gib
+		// This is needed before accessing monsterinfo (gibs don't have valid monsterinfo)
+		if (is_gib && respawn_queue[i].classname)
+		{
+			entity->classname = respawn_queue[i].classname;
+		}
+
 		// [NM] Revive the entity (like medic commander does)
 		// Set resurrecting flag to prevent issues during respawn
-		entity->monsterinfo.aiflags |= AI_RESURRECTING;
+		// Note: If entity was a gib, classname is now restored, but monsterinfo still needs ED_CallSpawn
+		// We can safely access basic fields, but full monsterinfo will be restored by ED_CallSpawn
+		if (!is_gib)
+		{
+			// Only set flags if entity is not a gib (gibs don't have valid monsterinfo yet)
+			entity->monsterinfo.aiflags |= AI_RESURRECTING;
+		}
 		entity->takedamage = false;
 
 		// Clear death flags before respawning (entity is currently a corpse)
 		entity->deadflag = false;
 		entity->svflags &= ~SVF_DEADMONSTER;
 
-		// Backup important state
-		int32_t old_max_health = entity->max_health;
-		item_id_t old_power_armor_type = entity->monsterinfo.initial_power_armor_type;
-		int32_t old_power_armor_power = entity->monsterinfo.max_power_armor_power;
-		int32_t old_base_health = entity->monsterinfo.base_health;
-		int32_t old_health_scaling = entity->monsterinfo.health_scaling;
-		int32_t old_gib_health = entity->gib_health;
+		// Backup important state (only if not a gib - gibs don't have valid state)
+		int32_t old_max_health = 0;
+		item_id_t old_power_armor_type = IT_NULL;
+		int32_t old_power_armor_power = 0;
+		int32_t old_base_health = 0;
+		int32_t old_health_scaling = 0;
+		int32_t old_gib_health = 0;
+		reinforcement_list_t old_reinforcements = {};
+		int32_t old_monster_slots = 0;
+		int32_t old_monster_used = 0;
+		
+		if (!is_gib)
+		{
+			old_max_health = entity->max_health;
+			old_power_armor_type = entity->monsterinfo.initial_power_armor_type;
+			old_power_armor_power = entity->monsterinfo.max_power_armor_power;
+			old_base_health = entity->monsterinfo.base_health;
+			old_health_scaling = entity->monsterinfo.health_scaling;
+			old_gib_health = entity->gib_health;
+			old_reinforcements = entity->monsterinfo.reinforcements;
+			old_monster_slots = entity->monsterinfo.monster_slots;
+			old_monster_used = entity->monsterinfo.monster_used;
+		}
 
 		// Clear spawn flags and reset AI flags (like medic does)
 		entity->spawnflags = SPAWNFLAG_NONE;
-		entity->monsterinfo.aiflags &= AI_STINKY | AI_SPAWNED_MASK;
+		if (!is_gib)
+		{
+			// Only modify AI flags if not a gib (gibs don't have valid monsterinfo yet)
+			entity->monsterinfo.aiflags &= AI_STINKY | AI_SPAWNED_MASK;
+		}
 		entity->target = nullptr;
 		entity->targetname = nullptr;
 		entity->combattarget = nullptr;
@@ -252,7 +323,8 @@ void NM_CheckRespawns()
 		entity->itemtarget = nullptr;
 
 		// Restore original classname (gibbed monsters have classname changed to "gib")
-		if (respawn_queue[i].classname)
+		// Note: We may have already done this above if entity was a gib
+		if (!is_gib && respawn_queue[i].classname)
 		{
 			entity->classname = respawn_queue[i].classname;
 		}
@@ -260,7 +332,8 @@ void NM_CheckRespawns()
 		{
 			// Entity has no classname, can't respawn
 			respawn_queue[i].active = false;
-			respawn_count--;
+			if (respawn_count > 0)
+				respawn_count--;
 			continue;
 		}
 
@@ -273,26 +346,51 @@ void NM_CheckRespawns()
 		ED_CallSpawn(entity);
 
 		// Check if entity is still valid (ED_CallSpawn might have freed it)
-		if (!entity->inuse || !(entity->svflags & SVF_MONSTER))
+		// Note: After ED_CallSpawn, the entity should be a valid monster again
+		// (even if it was gibbed, ED_CallSpawn should restore it)
+		if (!entity->inuse)
 		{
-			// Entity was freed or is not a monster, skip this respawn
+			// Entity was freed, skip this respawn
 			respawn_queue[i].active = false;
-			respawn_count--;
+			if (respawn_count > 0)
+				respawn_count--;
+			continue;
+		}
+		
+		// Check if entity is a valid monster after respawn
+		// If it's not a monster, something went wrong during ED_CallSpawn
+		if (!(entity->svflags & SVF_MONSTER))
+		{
+			// Entity is not a monster after respawn, skip this respawn
+			respawn_queue[i].active = false;
+			if (respawn_count > 0)
+				respawn_count--;
 			continue;
 		}
 
-		// Ensure origin and angles are preserved (ED_CallSpawn might have changed them)
+		// Restore original death location (ED_CallSpawn might have changed them)
+		// We do this AFTER ED_CallSpawn to avoid stuck detection during monster_start_go
 		entity->s.origin = respawn_queue[i].death_origin;
 		entity->s.angles = respawn_queue[i].death_angles;
 		gi.linkentity(entity); // Link entity at correct position
 
 		// Restore health and other important state
-		entity->gib_health = old_gib_health / 2; // Like medic - gib health is halved after revive
-		entity->health = entity->max_health = old_max_health;
-		entity->monsterinfo.power_armor_power = entity->monsterinfo.max_power_armor_power = old_power_armor_power;
-		entity->monsterinfo.power_armor_type = entity->monsterinfo.initial_power_armor_type = old_power_armor_type;
-		entity->monsterinfo.base_health = old_base_health;
-		entity->monsterinfo.health_scaling = old_health_scaling;
+		// Note: For gibs, ED_CallSpawn will set default values, so we only restore if not a gib
+		if (!is_gib)
+		{
+			// Restore reinforcements, monster_slots, and monster_used (like medic does)
+			entity->monsterinfo.reinforcements = old_reinforcements;
+			entity->monsterinfo.monster_slots = old_monster_slots;
+			entity->monsterinfo.monster_used = old_monster_used;
+			
+			entity->gib_health = old_gib_health / 2; // Like medic - gib health is halved after revive
+			entity->health = entity->max_health = old_max_health;
+			entity->monsterinfo.power_armor_power = entity->monsterinfo.max_power_armor_power = old_power_armor_power;
+			entity->monsterinfo.power_armor_type = entity->monsterinfo.initial_power_armor_type = old_power_armor_type;
+			entity->monsterinfo.base_health = old_base_health;
+			entity->monsterinfo.health_scaling = old_health_scaling;
+		}
+		// For gibs, ED_CallSpawn will have set default health values, which is fine
 
 		// Update skin/effects
 		if (entity->monsterinfo.setskin)
@@ -315,6 +413,8 @@ void NM_CheckRespawns()
 
 		// Remove corpse effects (like medic does)
 		entity->s.effects &= ~EF_FLIES;
+		// Clear AI_RESURRECTING flag
+		// Note: After ED_CallSpawn, entity is a valid monster, so we can always clear this
 		entity->monsterinfo.aiflags &= ~AI_RESURRECTING;
 		entity->takedamage = true; // Restore damage taking
 
@@ -363,8 +463,12 @@ void NM_CheckRespawns()
 				extern bool FindTarget(edict_t *self);
 				if (!FindTarget(entity))
 				{
-					// No valid enemy, so stop acting
-					entity->monsterinfo.pausetime = HOLD_FOREVER;
+					// No valid enemy found immediately, but don't pause forever
+					// Let the monster's normal AI behavior handle target acquisition
+					// Clear pausetime so it can search naturally
+					entity->monsterinfo.pausetime = 0_ms;
+					// Set a reasonable search time so it will look for targets
+					entity->monsterinfo.search_time = level.time + 1_sec;
 					if (entity->monsterinfo.stand)
 						entity->monsterinfo.stand(entity);
 				}
@@ -376,8 +480,12 @@ void NM_CheckRespawns()
 			extern bool FindTarget(edict_t *self);
 			if (!FindTarget(entity))
 			{
-				// No valid enemy, so stop acting
-				entity->monsterinfo.pausetime = HOLD_FOREVER;
+				// No valid enemy found immediately, but don't pause forever
+				// Let the monster's normal AI behavior handle target acquisition
+				// Clear pausetime so it can search naturally
+				entity->monsterinfo.pausetime = 0_ms;
+				// Set a reasonable search time so it will look for targets
+				entity->monsterinfo.search_time = level.time + 1_sec;
 				if (entity->monsterinfo.stand)
 					entity->monsterinfo.stand(entity);
 			}
@@ -385,7 +493,8 @@ void NM_CheckRespawns()
 
 		// Clear this respawn entry
 		respawn_queue[i].active = false;
-		respawn_count--;
+		if (respawn_count > 0)
+			respawn_count--;
 	}
 }
 

@@ -14,11 +14,13 @@ Breezed through the main campaign on the hardest difficulty? Finished Call of th
 - Replicates the fast monster behavior from Doom's Nightmare mode
 
 ### 🔄 Monster Respawn (`nm_respawn_monsters`)
-- **Automatic Respawn**: Monsters respawn ~8 seconds after death
+- **Automatic Respawn**: Monsters respawn after a configurable delay (default: 8 seconds)
 - **Smart Respawn**: Monsters respawn at their original death location
 - **Alert State Preservation**: Monsters respawn with their previous alert status (if they had an enemy, they'll immediately resume hunting)
 - **Gib Support**: Works even when monsters are gibbed
 - **Corpse Cleanup**: Uses the same revive system as the medic commander, automatically cleaning up corpses
+
+Note, the default setting of 8 seconds matches the respawn time in Doom/Doom2 but is VERY difficult.  This can be adjusted to suit with the cvar nm_respawn_time <seconds>.
 
 ## Installation
 
@@ -48,7 +50,18 @@ Enables automatic monster respawning.
 set nm_respawn_monsters 1
 ```
 
-**Note:** Monsters respawn approximately 8 seconds after death. If the spawn location is blocked, the respawn will be retried for up to 1 second before giving up. Automatically enabled when skill level is set to 5 or 6.
+**Note:** Monsters respawn after a configurable delay (default: 8 seconds, see `nm_respawn_time`). If the spawn location is blocked, the respawn will be retried for up to 1 second before giving up. Automatically enabled when skill level is set to 5 or 6.
+
+### `nm_respawn_time` (default: `8`)
+Configures the respawn delay in seconds for monsters when respawning is enabled.
+
+**Usage:**
+```
+set nm_respawn_time 20   # Default: 8 seconds (matches Doom's Nightmare mode)
+
+```
+
+**Note:** This cvar only takes effect when `nm_respawn_monsters` is enabled. The default value of 8 seconds matches Doom's Nightmare mode timing for authentic difficulty.
 
 ### `nm_respawn_effect` (default: `1`) [CURRENTLY BROKEN]
 Enables the visual effect (red shell) when monsters respawn, matching the medic commander's revive effect.
@@ -133,7 +146,6 @@ build.bat
 
 Potential future features (not yet implemented):
 - Separate CVARs for movement speed and attack speed
-- Configurable respawn delay
 - Nightmare mode ammo reduction (half ammo pickups)
 - Nightmare mode accuracy improvements (perfect hitscanner accuracy)
 
